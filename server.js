@@ -2,7 +2,7 @@
 require("dotenv").config();
 
 const express = require("express");
-const Database = require("better-sqlite3");
+const db = require("./db");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const cookieParser = require("cookie-parser");
@@ -15,34 +15,8 @@ if (!JWT_SECRET) {
     throw new Error("JWT_SECRET is missing from .env");
 }
 
-const db = new Database("applications.db");
-
 app.use(express.json());
 app.use(cookieParser());
-
-// Create users table
-db.exec(`
-    CREATE TABLE IF NOT EXISTS users (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL,
-        email TEXT NOT NULL UNIQUE,
-        password TEXT NOT NULL
-    )
-`);
-
-// Migrate existing applications table safely
-const columns = db.prepare(
-    "PRAGMA table_info(applications)"
-).all();
-
-const hasUserId = columns.some(column => column.name === "user_id");
-
-if (!hasUserId) {
-    db.exec(`
-        ALTER TABLE applications
-        ADD COLUMN user_id INTEGER REFERENCES users(id)
-    `);
-}
 
 // Generate login token
 function createToken(user) {
@@ -67,8 +41,7 @@ function authenticate(req, res, next) {
     }
 
     try {
-        const decoded = jwt.verify(token, JWT_SECRET);
-        req.user = decoded;
+        req.user = jwt.verify(token, JWT_SECRET);
         next();
     } catch (error) {
         return res.status(401).json({
@@ -77,8 +50,13 @@ function authenticate(req, res, next) {
     }
 }
 
+// Handle async route errors
+const asyncHandler = (fn) => (req, res, next) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+};
+
 // Register API
-app.post("/api/register", (req, res) => {
+app.post("/api/register", asyncHandler(async (req, res) => {
     const { name, email, password } = req.body;
 
     if (!name || !email || !password) {
@@ -108,39 +86,36 @@ app.post("/api/register", (req, res) => {
         });
     }
 
+    const hashedPassword = bcrypt.hashSync(password, 12);
+
+    const client = await db.connect();
+
     try {
-        const hashedPassword = bcrypt.hashSync(password, 12);
+        await client.query("BEGIN");
 
-        const createUser = db.transaction(() => {
-            const result = db.prepare(`
-                INSERT INTO users (name, email, password)
-                VALUES (?, ?, ?)
-            `).run(cleanName, cleanEmail, hashedPassword);
+        const result = await client.query(`
+            INSERT INTO users (name, email, password)
+            VALUES ($1, $2, $3)
+            RETURNING id, name, email
+        `, [cleanName, cleanEmail, hashedPassword]);
 
-            // Assign existing unowned applications
-            // to the first registered user.
-            const userCount = db.prepare(
-                "SELECT COUNT(*) AS count FROM users"
-            ).get().count;
+        const user = result.rows[0];
 
-            if (userCount === 1) {
-                db.prepare(`
-                    UPDATE applications
-                    SET user_id = ?
-                    WHERE user_id IS NULL
-                `).run(result.lastInsertRowid);
-            }
+        // Assign existing unowned applications
+        // to the first registered user.
+        const userCount = await client.query(
+            "SELECT COUNT(*) FROM users"
+        );
 
-            return result.lastInsertRowid;
-        });
+        if (Number(userCount.rows[0].count) === 1) {
+            await client.query(`
+                UPDATE applications
+                SET user_id = $1
+                WHERE user_id IS NULL
+            `, [user.id]);
+        }
 
-        const userId = createUser();
-
-        const user = {
-            id: userId,
-            name: cleanName,
-            email: cleanEmail
-        };
+        await client.query("COMMIT");
 
         const token = createToken(user);
 
@@ -157,22 +132,23 @@ app.post("/api/register", (req, res) => {
         });
 
     } catch (error) {
-        if (error.code === "SQLITE_CONSTRAINT_UNIQUE") {
+        await client.query("ROLLBACK");
+
+        if (error.code === "23505") {
             return res.status(409).json({
                 error: "Email already registered"
             });
         }
 
-        console.error(error);
+        throw error;
 
-        res.status(500).json({
-            error: "Registration failed"
-        });
+    } finally {
+        client.release();
     }
-});
+}));
 
 // Login API
-app.post("/api/login", (req, res) => {
+app.post("/api/login", asyncHandler(async (req, res) => {
     const { email, password } = req.body;
 
     if (!email || !password) {
@@ -181,9 +157,12 @@ app.post("/api/login", (req, res) => {
         });
     }
 
-    const user = db.prepare(
-        "SELECT * FROM users WHERE email = ?"
-    ).get(email.trim().toLowerCase());
+    const result = await db.query(
+        "SELECT * FROM users WHERE email = $1",
+        [email.trim().toLowerCase()]
+    );
+
+    const user = result.rows[0];
 
     if (!user || !bcrypt.compareSync(password, user.password)) {
         return res.status(401).json({
@@ -208,13 +187,17 @@ app.post("/api/login", (req, res) => {
             email: user.email
         }
     });
-});
+}));
 
 // Get current logged-in user
-app.get("/api/me", authenticate, (req, res) => {
-    const user = db.prepare(`
-        SELECT id, name, email FROM users WHERE id = ?
-    `).get(req.user.id);
+app.get("/api/me", authenticate, asyncHandler(async (req, res) => {
+    const result = await db.query(`
+        SELECT id, name, email
+        FROM users
+        WHERE id = $1
+    `, [req.user.id]);
+
+    const user = result.rows[0];
 
     if (!user) {
         return res.status(401).json({
@@ -223,7 +206,7 @@ app.get("/api/me", authenticate, (req, res) => {
     }
 
     res.json(user);
-});
+}));
 
 // Logout API
 app.post("/api/logout", (req, res) => {
@@ -239,18 +222,19 @@ app.post("/api/logout", (req, res) => {
 });
 
 // Get applications belonging to logged-in user
-app.get("/api/applications", authenticate, (req, res) => {
-    const applications = db.prepare(`
-        SELECT * FROM applications
-        WHERE user_id = ?
+app.get("/api/applications", authenticate, asyncHandler(async (req, res) => {
+    const result = await db.query(`
+        SELECT *
+        FROM applications
+        WHERE user_id = $1
         ORDER BY id DESC
-    `).all(req.user.id);
+    `, [req.user.id]);
 
-    res.json(applications);
-});
+    res.json(result.rows);
+}));
 
 // Add application
-app.post("/api/applications", authenticate, (req, res) => {
+app.post("/api/applications", authenticate, asyncHandler(async (req, res) => {
     const { company, role, deadline, status } = req.body;
 
     const validStatuses = [
@@ -269,27 +253,24 @@ app.post("/api/applications", authenticate, (req, res) => {
         });
     }
 
-    const result = db.prepare(`
+    const result = await db.query(`
         INSERT INTO applications
         (company, role, deadline, status, user_id)
-        VALUES (?, ?, ?, ?, ?)
-    `).run(
+        VALUES ($1, $2, $3, $4, $5)
+        RETURNING *
+    `, [
         company.trim(),
         role.trim(),
         deadline || "",
         status || "Applied",
         req.user.id
-    );
+    ]);
 
-    const application = db.prepare(`
-        SELECT * FROM applications WHERE id = ?
-    `).get(result.lastInsertRowid);
-
-    res.status(201).json(application);
-});
+    res.status(201).json(result.rows[0]);
+}));
 
 // Update application status
-app.patch("/api/applications/:id", authenticate, (req, res) => {
+app.patch("/api/applications/:id", authenticate, asyncHandler(async (req, res) => {
     const { status } = req.body;
 
     const validStatuses = [
@@ -302,13 +283,13 @@ app.patch("/api/applications/:id", authenticate, (req, res) => {
         });
     }
 
-    const result = db.prepare(`
+    const result = await db.query(`
         UPDATE applications
-        SET status = ?
-        WHERE id = ? AND user_id = ?
-    `).run(status, req.params.id, req.user.id);
+        SET status = $1
+        WHERE id = $2 AND user_id = $3
+    `, [status, req.params.id, req.user.id]);
 
-    if (result.changes === 0) {
+    if (result.rowCount === 0) {
         return res.status(404).json({
             error: "Application not found"
         });
@@ -317,10 +298,10 @@ app.patch("/api/applications/:id", authenticate, (req, res) => {
     res.json({
         message: "Status updated successfully"
     });
-});
+}));
 
 // Edit application details
-app.put("/api/applications/:id", authenticate, (req, res) => {
+app.put("/api/applications/:id", authenticate, asyncHandler(async (req, res) => {
     const { company, role, deadline, status } = req.body;
 
     const validStatuses = [
@@ -339,20 +320,20 @@ app.put("/api/applications/:id", authenticate, (req, res) => {
         });
     }
 
-    const result = db.prepare(`
+    const result = await db.query(`
         UPDATE applications
-        SET company = ?, role = ?, deadline = ?, status = ?
-        WHERE id = ? AND user_id = ?
-    `).run(
+        SET company = $1, role = $2, deadline = $3, status = $4
+        WHERE id = $5 AND user_id = $6
+    `, [
         company.trim(),
         role.trim(),
         deadline || "",
         status,
         req.params.id,
         req.user.id
-    );
+    ]);
 
-    if (result.changes === 0) {
+    if (result.rowCount === 0) {
         return res.status(404).json({
             error: "Application not found"
         });
@@ -361,16 +342,16 @@ app.put("/api/applications/:id", authenticate, (req, res) => {
     res.json({
         message: "Application updated successfully"
     });
-});
+}));
 
 // Delete application
-app.delete("/api/applications/:id", authenticate, (req, res) => {
-    const result = db.prepare(`
+app.delete("/api/applications/:id", authenticate, asyncHandler(async (req, res) => {
+    const result = await db.query(`
         DELETE FROM applications
-        WHERE id = ? AND user_id = ?
-    `).run(req.params.id, req.user.id);
+        WHERE id = $1 AND user_id = $2
+    `, [req.params.id, req.user.id]);
 
-    if (result.changes === 0) {
+    if (result.rowCount === 0) {
         return res.status(404).json({
             error: "Application not found"
         });
@@ -379,11 +360,25 @@ app.delete("/api/applications/:id", authenticate, (req, res) => {
     res.json({
         message: "Application deleted successfully"
     });
-});
+}));
 
 // Serve frontend
 app.use(express.static(__dirname));
 
+// Central error handler
+app.use((error, req, res, next) => {
+    console.error("Server error:", error.message);
+
+    if (res.headersSent) {
+        return next(error);
+    }
+
+    res.status(500).json({
+        error: "Internal server error"
+    });
+});
+
+// Start server
 app.listen(PORT, () => {
     console.log(`ApplyTrack running at http://localhost:${PORT}`);
 });
