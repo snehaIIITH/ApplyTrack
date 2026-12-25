@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ApplyTrack | Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',sans-serif}
+body{background:#f4f6fb;color:#20243a}.layout{display:flex;min-height:100vh}
+.sidebar{width:235px;flex-shrink:0;background:#171b35;color:white;padding:30px 20px}
+.logo{font-size:25px;font-weight:700;margin-bottom:45px}.logo span,.auth-card h1 span{color:#8b8cff}
+.nav-item{padding:13px 15px;margin-bottom:10px;border-radius:9px;color:#b9bfd5;cursor:pointer}
+.nav-item.active,.nav-item:hover{background:#30365c;color:white}
+.main{flex:1;min-width:0;padding:35px}.topbar{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:30px}
+.topbar h1{font-size:27px}.topbar p,.stat-card p,.deadline-role,.analytics-card p{color:#858ba3}
+button{border:0;cursor:pointer;border-radius:9px;padding:12px 18px;font-weight:600}
+.primary-btn{background:#6868ed;color:white}.primary-btn:hover{background:#5050d0}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-bottom:28px}
+.stat-card,.panel{background:white;padding:23px;border-radius:14px;box-shadow:0 3px 15px #1c24500b;min-width:0}
+.stat-card{padding:22px}.stat-card p{font-size:14px}.stat-card h2{font-size:29px;margin-top:12px}.stat-icon{font-size:22px;margin-bottom:12px}
+.content{display:grid;grid-template-columns:2fr 1fr;gap:20px}.panel h3{margin-bottom:20px}
+.progress-row{margin-bottom:22px}.progress-label{display:flex;justify-content:space-between;font-size:14px;margin-bottom:8px}
+.progress-bar{height:9px;background:#edf0f7;border-radius:20px;overflow:hidden}.progress-fill{height:100%;border-radius:20px;background:#7777ee}
+.table-panel{margin-top:25px}.table-controls{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:20px}
+input,select{padding:11px 13px;border:1px solid #e0e3ed;border-radius:8px;outline:none;background:white}
+input:focus,select:focus{border-color:#7777ee}.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:600px}th,td{padding:15px 12px;text-align:left;border-bottom:1px solid #edf0f5;font-size:14px}
+th{color:#858ba3;font-weight:500}.Applied{background:#e8edff;color:#4b61cb}.Interview{background:#fff0d9;color:#b77716}
+.Selected{background:#dcf7e9;color:#16834b}.Rejected{background:#ffe5e5;color:#c04444}
+.delete-btn{background:#ffe9e9;color:#c04444;padding:7px 10px}.edit-btn{background:#e9eaff;color:#5050c8;padding:7px 10px}
+.action-buttons{display:flex;gap:8px;flex-wrap:wrap}.status-select{padding:7px;font-size:12px}
+.modal{display:none;position:fixed;inset:0;z-index:10;background:#10132999;justify-content:center;align-items:center;padding:20px}
+.modal-content{background:white;width:100%;max-width:420px;padding:28px;border-radius:15px}.modal-content h2{margin-bottom:20px}
+.modal-content input,.modal-content select{width:100%;margin-bottom:14px}.modal-actions{display:flex;gap:10px;justify-content:flex-end}
+.secondary-btn,.logout-btn{background:#edf0f7;color:#303650}.empty{text-align:center;padding:30px;color:#858ba3}
+.deadline-item{display:flex;justify-content:space-between;align-items:center;gap:15px;padding:15px;border:1px solid #edf0f5;border-radius:10px;margin-bottom:12px}
+.deadline-company{font-weight:600;margin-bottom:5px}.deadline-role{font-size:13px}.deadline-time{font-size:13px;font-weight:600;white-space:nowrap}
+.deadline-normal{color:#6868ed}.deadline-soon{color:#d58b19}.deadline-overdue{color:#d04444}
+.auth-screen{min-height:100vh;display:flex;justify-content:center;align-items:center;padding:20px;background:#f4f6fb}
+.auth-card{background:white;width:100%;max-width:420px;padding:35px;border-radius:18px;box-shadow:0 10px 40px #171b3515}
+.auth-card h1{text-align:center;color:#171b35;font-size:30px}.auth-subtitle{text-align:center;color:#858ba3;margin:10px 0 28px}
+.auth-tabs{display:flex;background:#f1f2f8;padding:5px;border-radius:9px;margin-bottom:25px}
+.auth-tab{flex:1;background:transparent;color:#858ba3}.auth-tab.active{background:white;color:#6868ed;box-shadow:0 2px 8px #00000010}
+.auth-card h2{font-size:20px;margin-bottom:20px}.auth-card input{width:100%;margin-bottom:15px;padding:13px}
+.auth-submit{width:100%;margin-top:5px}.auth-message{text-align:center;margin-top:15px;font-size:13px;color:#c04444}
+body:not(.authenticated) .layout{display:none}body.authenticated .auth-screen{display:none}
+.welcome-section{display:flex;justify-content:space-between;align-items:center;margin-bottom:25px;padding:20px 25px;background:white;border-radius:14px}
+.welcome-section h2{color:#20243b;margin-bottom:7px;font-size:23px}.welcome-section p{color:#858ba3;font-size:14px}
+.analytics-card{margin-top:25px}.analytics-card h3{margin-bottom:10px}
+@media(max-width:1000px){.stats{grid-template-columns:repeat(2,1fr)}.content{grid-template-columns:1fr}}
+@media(max-width:650px){.sidebar{display:none}.main{padding:20px 14px}.topbar{align-items:flex-start;flex-direction:column}.stats{gap:10px}.stat-card{padding:15px}}
+@media(max-width:500px){.deadline-item{align-items:flex-start;flex-direction:column}}
+</style>
+</head>
+<body>
+<div class="auth-screen" id="authScreen"><div class="auth-card">
+<h1>Apply<span>Track.</span></h1><p class="auth-subtitle">Your internship journey, organized.</p>
+<div class="auth-tabs"><button id="loginTab" class="auth-tab active" onclick="showAuthForm('login')">Login</button><button id="registerTab" class="auth-tab" onclick="showAuthForm('register')">Sign Up</button></div>
+<form id="loginForm" onsubmit="loginUser(event)"><h2>Welcome back!</h2><input id="loginEmail" type="email" placeholder="Email address" required><input id="loginPassword" type="password" placeholder="Password" required><button class="primary-btn auth-submit" type="submit">Login</button></form>
+<form id="registerForm" onsubmit="registerUser(event)" style="display:none"><h2>Create your account</h2><input id="registerName" type="text" placeholder="Full name" required><input id="registerEmail" type="email" placeholder="Email address" required><input id="registerPassword" type="password" placeholder="Password (minimum 8 characters)" minlength="8" required><button class="primary-btn auth-submit" type="submit">Create Account</button></form>
+<p id="authMessage" class="auth-message"></p></div></div>
+<div class="layout">
+<aside class="sidebar"><div class="logo">Apply<span>Track.</span></div><div class="nav-item active">▦ &nbsp; Dashboard</div><div class="nav-item">▤ &nbsp; Applications</div><div class="nav-item">◷ &nbsp; Upcoming deadlines</div><div class="nav-item">⚙ &nbsp; Settings</div></aside>
+<main class="main">
+<div class="welcome-section"><div><h2 id="welcomeName">Welcome back!</h2><p id="welcomeEmail"></p></div></div>
+<div class="topbar"><div><h1>Dashboard</h1><p>Welcome back! Here's your application overview.</p></div><div style="display:flex;gap:10px;flex-wrap:wrap"><button class="logout-btn" onclick="logout()">Logout</button><button class="primary-btn" onclick="openModal()">+ Add Application</button></div></div>
+<section class="stats">
+<div class="stat-card"><div class="stat-icon">📁</div><p>Total Applications</p><h2 id="total">0</h2></div>
+<div class="stat-card"><div class="stat-icon">📨</div><p>Applied</p><h2 id="applied">0</h2></div>
+<div class="stat-card"><div class="stat-icon">🎤</div><p>Interviews</p><h2 id="interviews">0</h2></div>
+<div class="stat-card"><div class="stat-icon">🏆</div><p>Offers</p><h2 id="offers">0</h2></div></section>
+<section class="content">
+<div class="panel"><h3>Application Progress</h3>
+<div class="progress-row"><div class="progress-label"><span>Applied</span><span id="appliedPercent">0%</span></div><div class="progress-bar"><div class="progress-fill" id="appliedBar" style="width:0%"></div></div></div>
+<div class="progress-row"><div class="progress-label"><span>Interview</span><span id="interviewPercent">0%</span></div><div class="progress-bar"><div class="progress-fill" id="interviewBar" style="width:0%;background:#e8a83e"></div></div></div>
+<div class="progress-row"><div class="progress-label"><span>Selected</span><span id="selectedPercent">0%</span></div><div class="progress-bar"><div class="progress-fill" id="selectedBar" style="width:0%;background:#31b77a"></div></div></div></div>
+<div class="panel"><h3>Quick Summary</h3><p style="color:#858ba3;font-size:14px;margin-bottom:12px">Keep moving towards your internship goal!</p><h2 id="summary" style="font-size:25px">0 applications</h2><p style="color:#858ba3;font-size:13px;margin-top:10px">Your progress updates automatically.</p></div></section>
+<section class="panel analytics-card"><h3>Application Analytics</h3><p>Understand your application distribution.</p><div style="max-width:350px;margin:20px auto"><canvas id="applicationChart"></canvas></div></section>
+<section class="panel" style="margin-top:25px"><h3>⏰ Upcoming Deadlines</h3><p style="color:#858ba3;font-size:13px;margin-bottom:20px">Stay ahead of your internship deadlines.</p><div id="deadlineList"></div><button class="primary-btn" onclick="enableReminders()" style="margin-top:20px">🔔 Enable / Check Reminders</button><p id="reminderStatus" style="color:#858ba3;font-size:12px;margin-top:10px"></p></section>
+<section class="panel table-panel"><h3>Your Applications</h3><div class="table-controls"><input id="search" placeholder="Search company..." oninput="render()"><select id="filter" onchange="render()"><option value="All">All Statuses</option><option value="Applied">Applied</option><option value="Interview">Interview</option><option value="Selected">Selected</option><option value="Rejected">Rejected</option></select></div>
+<div class="table-wrap"><table><thead><tr><th>Company</th><th>Role</th><th>Deadline</th><th>Status</th><th>Action</th></tr></thead><tbody id="applicationList"></tbody></table></div></section>
+</main></div>
+<div class="modal" id="modal"><div class="modal-content"><h2 id="modalTitle">Add Application</h2><input id="company" placeholder="Company name"><input id="role" placeholder="Job role"><input id="deadline" type="date"><select id="status"><option value="Applied">Applied</option><option value="Interview">Interview</option><option value="Selected">Selected</option><option value="Rejected">Rejected</option></select><div class="modal-actions"><button class="secondary-btn" onclick="closeModal()">Cancel</button><button class="primary-btn" onclick="saveApplication()">Save</button></div></div></div>
+<script>
+const API="/api/applications";
+let editingApplicationId=null;
+let applicationChart=null;
+
+async function getApplications(){const response=await fetch(API);if(!response.ok)throw new Error("Could not fetch applications");return response.json();}
+
+async function saveApplication(){
+ const company=document.getElementById("company").value.trim(),role=document.getElementById("role").value.trim(),deadline=document.getElementById("deadline").value,status=document.getElementById("status").value;
+ if(!company||!role)return alert("Please enter company and role.");
+ const isEditing=editingApplicationId!==null;
+ try{const response=await fetch(isEditing?`${API}/${editingApplicationId}`:API,{method:isEditing?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({company,role,deadline,status})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Could not save application");closeModal();await render();}
+ catch(error){alert(error.message);}
+}
+async function changeStatus(id,newStatus){try{const response=await fetch(`${API}/${id}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({status:newStatus})});if(!response.ok)throw new Error("Could not update status");await render();}catch(error){alert(error.message);}}
+async function deleteApplication(id){if(!confirm("Delete this application?"))return;try{const response=await fetch(`${API}/${id}`,{method:"DELETE"});if(!response.ok)throw new Error("Could not delete application");await render();}catch(error){alert(error.message);}}
+
+function renderDeadlines(applications){
+ const container=document.getElementById("deadlineList");container.innerHTML="";
+ const upcoming=applications.filter(a=>a.deadline).map(app=>{const [y,m,d]=app.deadline.split("-").map(Number);const deadlineDate=new Date(y,m-1,d);const today=new Date();today.setHours(0,0,0,0);const daysLeft=Math.round((deadlineDate-today)/86400000);return {...app,daysLeft,deadlineDate};}).sort((a,b)=>a.deadlineDate-b.deadlineDate);
+ if(!upcoming.length){container.textContent="No deadlines added yet.";return;}
+ upcoming.forEach(app=>{const item=document.createElement("div");item.className="deadline-item";const details=document.createElement("div");const company=document.createElement("div");company.className="deadline-company";company.textContent=app.company;const role=document.createElement("div");role.className="deadline-role";role.textContent=app.role;details.append(company,role);const time=document.createElement("div");time.className="deadline-time";
+ if(app.daysLeft<0){time.textContent=`Overdue by ${Math.abs(app.daysLeft)} days`;time.classList.add("deadline-overdue");}else if(app.daysLeft===0){time.textContent="Due today!";time.classList.add("deadline-soon");}else if(app.daysLeft<=3){time.textContent=`${app.daysLeft} days left!`;time.classList.add("deadline-soon");}else{time.textContent=`${app.daysLeft} days left`;time.classList.add("deadline-normal");}
+ item.append(details,time);container.appendChild(item);});
+}
+function showAuthForm(type){document.getElementById("loginForm").style.display=type==="login"?"block":"none";document.getElementById("registerForm").style.display=type==="register"?"block":"none";document.getElementById("loginTab").classList.toggle("active",type==="login");document.getElementById("registerTab").classList.toggle("active",type==="register");document.getElementById("authMessage").textContent="";}
+function showAuthMessage(message){document.getElementById("authMessage").textContent=message;}
+
+async function loginUser(event){event.preventDefault();const email=document.getElementById("loginEmail").value,password=document.getElementById("loginPassword").value;try{const response=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email,password})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Login failed");document.body.classList.add("authenticated");updateProfile(data.user);await render();}catch(error){showAuthMessage(error.message);}}
+async function registerUser(event){event.preventDefault();const name=document.getElementById("registerName").value,email=document.getElementById("registerEmail").value,password=document.getElementById("registerPassword").value;try{const response=await fetch("/api/register",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({name,email,password})});const data=await response.json();if(!response.ok)throw new Error(data.error||"Registration failed");document.body.classList.add("authenticated");updateProfile(data.user);await render();}catch(error){showAuthMessage(error.message);}}
+async function logout(){try{await fetch("/api/logout",{method:"POST"});document.body.classList.remove("authenticated");showAuthForm("login");}catch(error){alert("Could not log out. Please try again.");}}
+function updateProfile(user){document.getElementById("welcomeName").textContent=`Welcome back, ${user.name}!`;document.getElementById("welcomeEmail").textContent=user.email;}
+async function checkAuth(){try{const response=await fetch("/api/me");if(!response.ok)return;const user=await response.json();document.body.classList.add("authenticated");updateProfile(user);await render();}catch(error){console.error("Authentication check failed:",error);}}
+
+function updateApplicationChart(applications){
+ const counts={Applied:0,Interview:0,Selected:0,Rejected:0};applications.forEach(app=>{if(Object.prototype.hasOwnProperty.call(counts,app.status))counts[app.status]++;});
+ const canvas=document.getElementById("applicationChart");if(!canvas||typeof Chart==="undefined")return;if(applicationChart)applicationChart.destroy();
+ applicationChart=new Chart(canvas,{type:"doughnut",data:{labels:Object.keys(counts),datasets:[{data:Object.values(counts),backgroundColor:["#818cf8","#f59e0b","#22c55e","#ef4444"],borderWidth:0}]},options:{responsive:true,plugins:{legend:{position:"bottom"}}}});
+}
+
+// Checks deadlines due within the next 3 days whenever the dashboard loads,
+// refreshes, or an application is saved. This page must be open for checks to run.
+function checkDeadlineNotifications(applications){
+ const status=document.getElementById("reminderStatus");
+ if(!("Notification" in window)){if(status)status.textContent="This browser does not support notifications.";return;}
+ if(Notification.permission!=="granted"){
+  if(status)status.textContent="Reminders are not enabled yet. Click Enable / Check Reminders and allow notifications.";
+  return;
+ }
+ const now=new Date();
+ const today=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+ let checked=0,eligible=0,sent=0;
+ applications.forEach(app=>{
+  if(!app.deadline)return;
+  const parts=String(app.deadline).slice(0,10).split("-").map(Number);
+  if(parts.length!==3||parts.some(n=>!Number.isFinite(n)||n<=0))return;
+  const deadline=new Date(parts[0],parts[1]-1,parts[2]);
+  if(Number.isNaN(deadline.getTime()))return;
+  checked++;
+  const daysLeft=Math.round((deadline-today)/86400000);
+  if(daysLeft<0||daysLeft>3)return;
+  eligible++;
+  // Versioned key avoids an old reminder record suppressing this fixed check.
+  const identity=app.id ?? app._id ?? `${app.company||""}_${app.role||""}_${app.deadline}`;
+  const dateKey=`${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,"0")}-${String(today.getDate()).padStart(2,"0")}`;
+  const key=`applytrack_reminded_v2_${identity}_${dateKey}`;
+  if(localStorage.getItem(key))return;
+  try{
+   const notification=new Notification(daysLeft===0?"Internship deadline is today!":"Upcoming internship deadline",{
+    body:`${app.company||"Application"} - ${app.role||""}: ${daysLeft===0?"Due today!":`Due in ${daysLeft} day(s).`}`,
+    tag:key
+   });
+   localStorage.setItem(key,"true");
+   sent++;
+   notification.onclick=()=>{window.focus();notification.close();};
+  }catch(error){
+   console.error("Could not create deadline notification:",error);
+   if(status)status.textContent="Could not show a reminder. Check Windows and browser notification settings.";
+  }
+ });
+ if(status){
+  if(sent>0)status.textContent=`Checked ${checked} deadline(s). Sent ${sent} reminder(s).`;
+  else if(eligible>0)status.textContent=`Checked ${checked} deadline(s). A reminder for the due-soon application was already sent today.`;
+  else status.textContent=`Reminders are enabled. Checked ${checked} deadline(s); none are due within the next 3 days.`;
+ }
+}
+async function enableReminders(){
+ if(!("Notification" in window)){alert("Your browser does not support notifications.");return;}
+ try{
+  const permission=await Notification.requestPermission();
+  if(permission!=="granted"){
+   document.getElementById("reminderStatus").textContent="Notifications are not enabled. Allow them in your browser site settings.";
+   return;
+  }
+  const applications=await getApplications();
+  checkDeadlineNotifications(applications);
+ }catch(error){
+  console.error("Could not check deadline reminders:",error);
+  document.getElementById("reminderStatus").textContent="Could not check deadlines. Make sure the backend is running, then refresh.";
+ }
+}
+
+async function render(){
+ try{
+  const applications=await getApplications();
+  renderDeadlines(applications);
+  // Corrected: check for due-soon applications on every dashboard render.
+  checkDeadlineNotifications(applications);
+  const total=applications.length,count=status=>applications.filter(a=>a.status===status).length;
+  updateApplicationChart(applications);
+  document.getElementById("total").textContent=total;
+  document.getElementById("applied").textContent=count("Applied");
+  document.getElementById("interviews").textContent=count("Interview");
+  document.getElementById("offers").textContent=count("Selected");
+  document.getElementById("summary").textContent=total+(total===1?" application":" applications");
+  const percentages={applied:total?count("Applied")/total*100:0,interview:total?count("Interview")/total*100:0,selected:total?count("Selected")/total*100:0};
+  document.getElementById("appliedPercent").textContent=Math.round(percentages.applied)+"%";
+  document.getElementById("interviewPercent").textContent=Math.round(percentages.interview)+"%";
+  document.getElementById("selectedPercent").textContent=Math.round(percentages.selected)+"%";
+  document.getElementById("appliedBar").style.width=percentages.applied+"%";
+  document.getElementById("interviewBar").style.width=percentages.interview+"%";
+  document.getElementById("selectedBar").style.width=percentages.selected+"%";
+  const search=document.getElementById("search").value.toLowerCase(),filter=document.getElementById("filter").value;
+  const filtered=applications.filter(app=>app.company.toLowerCase().includes(search)&&(filter==="All"||app.status===filter));
+  const list=document.getElementById("applicationList");list.innerHTML="";
+  if(!filtered.length){list.innerHTML='<tr><td colspan="5" class="empty">No applications found. Add your first one!</td></tr>';return;}
+  filtered.forEach(app=>{
+   const row=document.createElement("tr"),companyCell=document.createElement("td"),companyName=document.createElement("strong");companyName.textContent=app.company;companyCell.appendChild(companyName);
+   const roleCell=document.createElement("td");roleCell.textContent=app.role;
+   const deadlineCell=document.createElement("td");deadlineCell.textContent=app.deadline||"Not set";
+   const statusCell=document.createElement("td"),select=document.createElement("select");select.className="status-select "+app.status;
+   ["Applied","Interview","Selected","Rejected"].forEach(status=>{const option=document.createElement("option");option.value=status;option.textContent=status;select.appendChild(option);});
+   select.value=app.status;select.addEventListener("change",()=>changeStatus(app.id,select.value));statusCell.appendChild(select);
+   const actionCell=document.createElement("td"),buttons=document.createElement("div");buttons.className="action-buttons";
+   const edit=document.createElement("button");edit.textContent="Edit";edit.className="edit-btn";edit.addEventListener("click",()=>openEditModal(app));
+   const del=document.createElement("button");del.textContent="Delete";del.className="delete-btn";del.addEventListener("click",()=>deleteApplication(app.id));
+   buttons.append(edit,del);actionCell.appendChild(buttons);row.append(companyCell,roleCell,deadlineCell,statusCell,actionCell);list.appendChild(row);
+  });
+ }catch(error){console.error(error);alert("Could not load applications. Is the backend running?");}
+}
+function openModal(){editingApplicationId=null;document.getElementById("modalTitle").textContent="Add Application";document.getElementById("company").value="";document.getElementById("role").value="";document.getElementById("deadline").value="";document.getElementById("status").value="Applied";document.getElementById("modal").style.display="flex";}
+function openEditModal(app){editingApplicationId=app.id;document.getElementById("modalTitle").textContent="Edit Application";document.getElementById("company").value=app.company;document.getElementById("role").value=app.role;document.getElementById("deadline").value=app.deadline||"";document.getElementById("status").value=app.status;document.getElementById("modal").style.display="flex";}
+function closeModal(){document.getElementById("modal").style.display="none";}
+
+checkAuth();
+</script>
+</body>
+</html>
